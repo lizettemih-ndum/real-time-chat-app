@@ -1,32 +1,30 @@
+
 'use client';
 
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Search, MessageCircle, Users, LogOut, Plus } from 'lucide-react';
-import { Chat, User } from '@/lib/types';
+import { Chat, ChatSidebarProps, User } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import toast from 'react-hot-toast';
-
-interface ChatSidebarProps {
-  user: User;
-  chats: Chat[];
-  selectedChat: Chat | null;
-  onSelectChat: (chat: Chat) => void;
-  onClose?: () => void;
-}
-
+import Avatar from '@/components/Avatar';
+import { disconnectSocket } from '@/lib/socket';
+import Image from 'next/image';
 export default function ChatSidebar({
   user,
   chats,
   selectedChat,
   onSelectChat,
   onClose,
+  loadingChats = false,
+  publicChatUnreadCount = 0,
 }: ChatSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showUsersModal, setShowUsersModal] = useState(false);
+  const [showAvatarModal, setShowAvatarModal] = useState(false);
   const [allUsers, setAllUsers] = useState<User[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const router = useRouter();
@@ -35,7 +33,9 @@ export default function ChatSidebar({
     setLoadingUsers(true);
     try {
       const response = await api.get('/users/');
-      setAllUsers(response.data.users.filter((u: User) => u.id !== user.id)); // Exclude current user
+      console.log(response);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      setAllUsers(response.data.users.map((u: any) => ({ ...u, avatar: u.avatar_url })).filter((u: User) => u.id !== user.id)); // Exclude current user
       setShowUsersModal(true);
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     } catch (_error) {
@@ -49,12 +49,21 @@ export default function ChatSidebar({
     chat.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  const getInitials = (username: string) => {
+    return username
+      .split(' ')
+      .map(n => n[0])
+      .join('')
+      .toUpperCase()
+      .slice(0, 2);
+  };
+
   const publicChat: Chat = {
     id: 'public',
     name: 'Public Chat',
     type: 'public',
-    participants: [],
-    unreadCount: 0,
+    participants: [user],
+    unreadCount: publicChatUnreadCount,
   };
 
   const allChats = [publicChat, ...filteredChats];
@@ -64,11 +73,13 @@ export default function ChatSidebar({
       {/* Header */}
       <div className="p-4 border-b border-border">
         <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 bg-blue-500 rounded-full flex items-center justify-center">
-            <span className="text-white font-semibold text-lg">
-              {user.username.charAt(0).toUpperCase()}
-            </span>
-          </div>
+          <button
+            onClick={() => setShowAvatarModal(true)}
+            className="group hover:scale-110 transition-transform"
+            title="View profile picture"
+          >
+            <Avatar user={user} size="md" />
+          </button>
           <div className="flex-1">
             <h2 className="font-semibold text-gray-900">{user.username}</h2>
             <p className="text-sm text-gray-500">Online</p>
@@ -111,57 +122,84 @@ export default function ChatSidebar({
       {/* Chat List */}
       <div className="flex-1 overflow-y-auto chat-scrollbar">
         <div className="px-2">
-          {allChats.map((chat) => (
-            <motion.div
-              key={chat.id}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={() => onSelectChat(chat)}
-              className={cn(
-                "flex items-center space-x-3 p-3 rounded-lg cursor-pointer transition-colors mb-1",
-                selectedChat?.id === chat.id
-                  ? "bg-blue-50 border border-blue-200"
-                  : "hover:bg-gray-50"
-              )}
-            >
-              <div className="w-12 h-12 bg-gray-300 rounded-full flex items-center justify-center flex-shrink-0">
-                {chat.type === 'public' ? (
-                  <Users className="w-6 h-6 text-gray-600" />
-                ) : (
-                  <MessageCircle className="w-6 h-6 text-gray-600" />
+          {loadingChats ? (
+            <div className="flex items-center justify-center py-8">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+            </div>
+          ) : allChats.length === 0 ? (
+            <div className="text-center py-8">
+              <MessageCircle className="w-12 h-12 text-gray-400 mx-auto mb-3" />
+              <p className="text-gray-500">No chats yet</p>
+              <p className="text-sm text-gray-400">Start a conversation to see your chats here</p>
+            </div>
+          ) : (
+            allChats.map((chat) => (
+              <motion.div
+                key={chat.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={() => onSelectChat(chat)}
+                className={cn(
+                  "flex items-center space-x-3 p-3 rounded-lg cursor-pointer transition-colors mb-1",
+                  selectedChat?.id === chat.id
+                    ? "bg-blue-50 border border-blue-200"
+                    : "hover:bg-gray-50"
                 )}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-medium text-gray-900 truncate">
-                    {chat.name}
-                  </h3>
-                  {chat.lastMessage && (
-                    <span className="text-xs text-gray-500">
-                      {new Date(chat.lastMessage.timestamp).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+              >
+                <div className="w-12 h-12 bg-gray-300 rounded-full flex items-center justify-center flex-shrink-0 overflow-hidden">
+                  {chat.type === 'public' ? (
+                    <Users className="w-6 h-6 text-gray-600" />
+                  ) : chat.participants.find(p => p.id !== user.id)?.avatar ? (
+                    <Image
+                      src={chat.participants.find(p => p.id !== user.id)?.avatar || ''}
+                      alt={chat.name}
+                      className="w-full h-full object-cover"
+                      width={48}
+                      height={48}
+                    />
+                  ) : (
+                    <span className="text-white font-semibold text-lg bg-gradient-to-br from-blue-400 to-blue-600 w-full h-full flex items-center justify-center">
+                      {(chat.participants.find(p => p.id !== user.id)?.username || chat.name)
+                        .split(' ')
+                        .map(word => word.charAt(0)?.toUpperCase())
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .join('')}
                     </span>
                   )}
                 </div>
-                {chat.lastMessage && (
-                  <p className="text-sm text-gray-600 truncate">
-                    {chat.lastMessage.content}
-                  </p>
-                )}
-              </div>
-              {chat.unreadCount > 0 && (
-                <div className="w-5 h-5 bg-blue-500 rounded-full flex items-center justify-center flex-shrink-0">
-                  <span className="text-xs text-white font-medium">
-                    {chat.unreadCount}
-                  </span>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-medium text-gray-900 truncate">
+                      {chat.name}
+                    </h3>
+                    {chat.lastMessage && (
+                      <span className="text-xs text-gray-500">
+                        {new Date(chat.lastMessage.timestamp).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    )}
+                  </div>
+                  {chat.lastMessage && (
+                    <p className="text-sm text-gray-600 truncate">
+                      {chat.lastMessage.content}
+                    </p>
+                  )}
                 </div>
-              )}
-            </motion.div>
-          ))}
+                {chat.unreadCount > 0 && (
+                  <div className="w-5 h-5 bg-blue-500 rounded-full flex items-center justify-center flex-shrink-0">
+                    <span className="text-xs text-white font-medium">
+                      {chat.unreadCount}
+                    </span>
+                  </div>
+                )}
+              </motion.div>
+            ))
+          )}
         </div>
       </div>
 
@@ -194,6 +232,8 @@ export default function ChatSidebar({
                   } catch (error) {
                     toast.error('Logout failed on server');
                   }
+                  // Disconnect socket before clearing storage
+                  disconnectSocket();
                   localStorage.removeItem('token');
                   localStorage.removeItem('user');
                   toast.success('Logged out successfully!');
@@ -256,17 +296,22 @@ export default function ChatSidebar({
                       whileHover={{ scale: 1.02 }}
                       whileTap={{ scale: 0.98 }}
                       onClick={() => {
-                        // TODO: Create or navigate to private chat with this user
-                        toast.success(`Starting conversation with ${chatUser.username}`);
+                        // Create a temporary/virtual chat for this user
+                        const newChat: Chat = {
+                          id: `temp-${chatUser.id}`, // Temporary ID
+                          name: chatUser.username,
+                          type: 'private',
+                          participants: [user, chatUser],
+                          unreadCount: 0,
+                        };
+                        
+                        onSelectChat(newChat);
                         setShowUsersModal(false);
+                        toast.success(`Starting conversation with ${chatUser.username}`);
                       }}
                       className="flex items-center space-x-3 p-3 rounded-lg hover:bg-gray-50 cursor-pointer transition-colors"
                     >
-                      <div className="w-10 h-10 bg-blue-500 rounded-full flex items-center justify-center flex-shrink-0">
-                        <span className="text-white font-semibold text-sm">
-                          {chatUser.username.charAt(0).toUpperCase()}
-                        </span>
-                      </div>
+                      <Avatar user={chatUser} size="md" />
                       <div className="flex-1 min-w-0">
                         <p className="font-medium text-gray-900 truncate">
                           {chatUser.username}
@@ -283,6 +328,50 @@ export default function ChatSidebar({
             </div>
           </motion.div>
         </div>
+      )}
+
+      {/* Avatar Modal */}
+      {showAvatarModal && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={() => setShowAvatarModal(false)}
+          className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+        >
+          <motion.div
+            initial={{ scale: 0.9, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0.9, opacity: 0 }}
+            transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-2xl w-full"
+          >
+            <button
+              onClick={() => setShowAvatarModal(false)}
+              className="absolute -top-10 right-0 text-white hover:text-gray-300 transition"
+            >
+              <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+            
+            {user.avatar ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={user.avatar}
+                alt="Avatar"
+                className="w-full rounded-lg shadow-2xl object-cover"
+              />
+            ) : (
+              <div className="w-full aspect-square rounded-lg shadow-2xl bg-gradient-to-br from-blue-400 to-blue-600 flex items-center justify-center">
+                <div className="text-9xl font-bold text-white/80">
+                  {getInitials(user.username)}
+                </div>
+              </div>
+            )}
+          </motion.div>
+        </motion.div>
       )}
 
       {/* Floating Action Button */}

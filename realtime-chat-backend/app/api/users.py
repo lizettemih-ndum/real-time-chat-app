@@ -1,6 +1,7 @@
 from flask import Blueprint, request, jsonify
 from app.models.user import User
 from app.extensions import db
+from flask_jwt_extended import jwt_required, get_jwt_identity
 
 user_bp = Blueprint("user", __name__)
 
@@ -10,18 +11,22 @@ def get_users():
     users = User.query.all()
     return jsonify({"users": [user.to_dict() for user in users]}), 200
 
-@user_bp.route("/<int:user_id>", methods=["GET"])
-def get_user(user_id):
+@user_bp.route("/auth-user", methods=["GET"])
+@jwt_required()
+def get_auth_user():
 
+    user_id = get_jwt_identity()
     user = db.session.get(User, user_id)
     if not user:
         return jsonify({"message": "User not found"}), 404
     return jsonify({"user": user.to_dict()}), 200
 
-@user_bp.route("/<int:user_id>", methods=["PUT"])
-def update_user(user_id):
+@user_bp.route("/auth-user", methods=["PUT"])
+@jwt_required()
+def update_auth_user():
 
     data = request.get_json()
+    user_id = get_jwt_identity()
     user = db.session.get(User, user_id)
     if not user:
         return jsonify({"message": "User not found"}), 404
@@ -32,6 +37,8 @@ def update_user(user_id):
         user.email = data["email"]
     if "password" in data:
         user.set_password(data["password"])
+    if "avatar_url" in data:
+        user.avatar_url = data["avatar_url"]
 
     db.session.commit()
 
@@ -41,6 +48,30 @@ def update_user(user_id):
                         "username": user.username,
                         "email": user.email},
                     }), 200
+
+@user_bp.route("/auth-user/change-password", methods=["POST"])
+@jwt_required()
+def change_password():
+
+    data = request.get_json()
+    user_id = get_jwt_identity()
+    user = db.session.get(User, user_id)
+    if not user:
+        return jsonify({"message": "User not found"}), 404
+
+    current_password = data.get("current_password")
+    new_password = data.get("new_password")
+
+    if not current_password or not new_password:
+        return jsonify({"message": "Current and new password are required"}), 400
+
+    if not user.check_password(current_password):
+        return jsonify({"message": "Current password is incorrect"}), 401
+
+    user.set_password(new_password)
+    db.session.commit()
+
+    return jsonify({"message": "Password changed successfully"}), 200
 
 @user_bp.route("/<int:user_id>", methods=["DELETE"])
 def delete_user(user_id):
@@ -52,3 +83,11 @@ def delete_user(user_id):
     db.session.commit()
 
     return jsonify({"message": "User deleted successfully"}), 200
+
+@user_bp.route("/<int:user_id>", methods=["GET"])
+def get_user(user_id):
+
+    user = db.session.get(User, user_id)
+    if not user:
+        return jsonify({"message": "User not found"}), 404
+    return jsonify({"user": user.to_dict()}), 200

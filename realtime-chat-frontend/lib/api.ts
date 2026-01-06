@@ -22,7 +22,7 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    if (error.response?.status === 401 && !error.config.url.includes('/auth/login')) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
       window.location.href = '/login';
@@ -30,3 +30,39 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+// File API functions
+export const saveFile = async (data: {
+  filename: string;
+  file_url: string;
+  file_size: number;
+  public_message_id?: number;
+  private_chat_id?: number;
+}) => {
+  const response = await api.post('/files/', data);
+  return response.data;
+};
+
+// Auth user profile
+export const getAuthUser = async () => {
+  const response = await api.get('/users/auth-user');
+  return response.data.user;
+};
+
+export const updateAuthUser = async (data: {
+  username?: string;
+  email?: string;
+  avatar_url?: string;
+  password?: string;
+}) => {
+  const response = await api.put('/users/auth-user', data);
+  return response.data.user;
+};
+
+export const changePassword = async (currentPassword: string, newPassword: string) => {
+  const response = await api.post('/users/auth-user/change-password', {
+    current_password: currentPassword,
+    new_password: newPassword,
+  });
+  return response.data;
+};

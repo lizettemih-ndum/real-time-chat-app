@@ -14,6 +14,7 @@ export interface Message {
   timestamp: Date;
   type: 'text' | 'file';
   file?: FileData;
+  isUploading?: boolean;
 }
 
 export interface FileData {
@@ -43,4 +44,40 @@ export interface AuthState {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
+}
+
+
+export interface MessageBubbleProps {
+  message: Message;
+  isOwn: boolean;
+  isPrivate: boolean;
+}
+
+export interface ChatSidebarProps {
+  user: User;
+  chats: Chat[];
+  selectedChat: Chat | null;
+  onSelectChat: (chat: Chat) => void;
+  onClose?: () => void;
+  loadingChats?: boolean;
+  publicChatUnreadCount?: number;
+}
+
+export interface AuthFormProps {
+    mode: 'login' | 'register';
+}
+
+export interface ChatWindowProps {
+  chat: Chat | null;
+  user: User;
+}
+export interface MessageInputProps {
+  chat: Chat;
+  onSendMessage: (content: string, files?: { name: string; size: number; type: string; url: string; thumbnail?: string }[]) => void;
+}
+
+export interface AvatarProps {
+  user: User;
+  size?: 'sm' | 'md' | 'lg';
+  className?: string;
 }

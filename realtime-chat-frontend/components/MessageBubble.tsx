@@ -2,29 +2,18 @@
 
 import { FileText, File } from 'lucide-react';
 import { motion } from 'framer-motion';
-import { format } from 'date-fns';
-import Image from 'next/image';
-import { Message, FileData } from '@/lib/types';
-import { cn } from '@/lib/utils';
+import { useState } from 'react';
+import { FileData, MessageBubbleProps } from '@/lib/types';
+import { cn, formatTime } from '@/lib/utils';
+import Avatar from '@/components/Avatar';
 
-interface MessageBubbleProps {
-  message: Message;
-  isOwn: boolean;
-}
-
-export default function MessageBubble({ message, isOwn }: MessageBubbleProps) {
-  const formatTime = (date: Date) => {
-    return format(new Date(date), 'HH:mm');
-  };
-
+export default function MessageBubble({ message, isOwn, isPrivate }: MessageBubbleProps) {
   const avatar = (
     <div className={cn(
-      "w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 mx-2",
-      isOwn ? "bg-blue-400 order-2 ml-2" : "bg-green-400 mr-2"
+      "flex-shrink-0",
+      isOwn ? "order-2 ml-2" : "mr-2"
     )}>
-      <span className="text-white font-semibold text-sm">
-        {message.sender.username.charAt(0).toUpperCase()}
-      </span>
+      <Avatar user={message.sender} size="sm" />
     </div>
   );
 
@@ -34,22 +23,34 @@ export default function MessageBubble({ message, isOwn }: MessageBubbleProps) {
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         className={cn(
-          "flex mb-4", 
+          "flex mb-4 items-end",
           isOwn ? "justify-end" : "justify-start"
         )}
       >
         {!isOwn && avatar}
         <div className={cn(
-          "px-4 py-2 rounded-lg shadow-sm",
+          "px-4 py-2 rounded-lg shadow-sm relative",
           message.type === 'file' && message.file?.type.startsWith('image/') ? "max-w-md" : "max-w-xs lg:max-w-md",
           isOwn
             ? "bg-message-sent text-white rounded-br-sm"
             : "bg-message-received text-white rounded-bl-sm"
         )}>
-          <FileAttachment file={message.file!} />
+          {!isOwn && !isPrivate && (
+            <div className="text-xs font-semibold mb-1 text-gray-100">
+              {message.sender.username}
+            </div>
+          )}
+          {message.isUploading ? (
+            <div className="flex items-center justify-center space-x-2 py-4">
+              <div className="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              <span className="text-sm">Uploading...</span>
+            </div>
+          ) : (
+            <FileAttachment file={message.file!} />
+          )}
           <div className={cn(
             "text-xs mt-1",
-            isOwn ? "text-blue-100" : "text-gray-500"
+            isOwn ? "text-blue-100" : "text-gray-200"
           )}>
             {formatTime(message.timestamp)}
           </div>
@@ -64,7 +65,7 @@ export default function MessageBubble({ message, isOwn }: MessageBubbleProps) {
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       className={cn(
-        "flex mb-4",
+        "flex mb-4 items-end",
         isOwn ? "justify-end" : "justify-start"
       )}
     >
@@ -75,12 +76,17 @@ export default function MessageBubble({ message, isOwn }: MessageBubbleProps) {
           ? "bg-message-sent text-white rounded-br-sm"
           : "bg-message-received text-white rounded-bl-sm"
       )}>
+        {!isOwn && !isPrivate && (
+          <div className="text-xs font-semibold mb-1 text-gray-100">
+            {message.sender.username}
+          </div>
+        )}
         <p className="text-sm leading-relaxed break-words">
           {message.content}
         </p>
         <div className={cn(
           "text-xs mt-1",
-          isOwn ? "text-blue-100" : "text-gray-500"
+          isOwn ? "text-blue-100" : "text-gray-200"
         )}>
           {formatTime(message.timestamp)}
         </div>
@@ -91,17 +97,33 @@ export default function MessageBubble({ message, isOwn }: MessageBubbleProps) {
 }
 
 function FileAttachment({ file }: { file: FileData }) {
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const [imageError, setImageError] = useState(false);
   const isImage = file.type.startsWith('image/');
 
   if (isImage) {
     return (
       <div className="space-y-2">
-        <Image
+        {!imageLoaded && !imageError && (
+          <div className="w-full h-64 bg-gray-200 rounded-lg flex items-center justify-center animate-pulse">
+            <div className="w-8 h-8 border-2 border-gray-400 border-t-gray-600 rounded-full animate-spin" />
+          </div>
+        )}
+        {imageError && (
+          <div className="w-full h-64 bg-gray-300 rounded-lg flex items-center justify-center">
+            <span className="text-gray-600 text-sm">Failed to load image</span>
+          </div>
+        )}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
           src={file.url}
           alt={file.name}
-          width={300}
-          height={300}
-          className="max-w-full h-auto rounded-lg cursor-pointer hover:opacity-90 transition-opacity"
+          onLoad={() => setImageLoaded(true)}
+          onError={() => setImageError(true)}
+          className={cn(
+            "max-w-full h-auto rounded-lg cursor-pointer hover:opacity-90 transition-opacity",
+            imageLoaded ? "block" : "hidden"
+          )}
           onClick={() => window.open(file.url, '_blank')}
         />
       </div>
